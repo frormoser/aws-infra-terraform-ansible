@@ -1,12 +1,19 @@
 # SSH keys
 *.pem
+*.key
 
-# Terraform state files
-*.tfstate
-*.tfstate.backup
+# Terraform
 .terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+crash.log
+backend.hcl
+
+# Local inventory with real instance IDs
+ansible/inventory.ini
 
 # Python / Ansible caches
 *.pyc
 __pycache__/
-
+*.retry

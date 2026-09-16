@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AWS provisioning lab — Terraform + Ansible over SSM</title>
+  <meta name="description" content="Personal lab by Federico Rormoser: Terraform provisions an EC2 instance with no SSH port open, and Ansible configures it through AWS Systems Manager." />
+  <style>
+    :root {
+      --bg: #07111f;
+      --panel: #0d1b2e;
+      --line: #1f3350;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #22d3ee;
+      --warm: #fb923c;
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--bg); }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(ellipse at 10% 0%, rgba(34, 211, 238, 0.16), transparent 45%),
+        radial-gradient(ellipse at 90% 10%, rgba(251, 146, 60, 0.12), transparent 40%),
+        var(--bg);
+      background-attachment: fixed;
+      color: var(--text);
+      line-height: 1.6;
+      padding-inline: 20px;
+    }
+    main { max-width: 820px; margin: 0 auto; padding-block: 64px 48px; }
+    .tag {
+      display: inline-block;
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      border: 1px solid rgba(34, 211, 238, 0.4);
+      border-radius: 999px;
+      padding: 4px 12px;
+    }
+    h1 { font-size: clamp(28px, 5vw, 42px); line-height: 1.15; margin: 18px 0 12px; }
+    h2 { font-size: 20px; margin: 40px 0 12px; }
+    p { color: var(--muted); margin: 0 0 12px; }
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-top: 20px;
+    }
+    .step {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 16px;
+    }
+    .step b { display: block; color: var(--text); margin-bottom: 4px; }
+    .step span { color: var(--muted); font-size: 14px; }
+    .step .n { color: var(--warm); font-weight: 700; font-size: 13px; }
+    ul { color: var(--muted); padding-left: 20px; }
+    li { margin-bottom: 6px; }
+    li b { color: var(--text); }
+    code {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 1px 6px;
+      font-size: 0.9em;
+      color: var(--accent);
+    }
+    .links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
+    .links a {
+      color: var(--bg);
+      background: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+      padding: 10px 18px;
+      border-radius: 999px;
+    }
+    .links a.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+    footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main>
+    <span class="tag">Personal lab</span>
+    <h1>An EC2 web server with no SSH port open</h1>
+    <p>
+      Terraform provisions the instance and Ansible configures it. Administration
+      goes through AWS Systems Manager, so the security group only allows HTTP.
+      This page is what Nginx serves on the instance; it is also published here
+      as the demo.
+    </p>
+
+    <div class="flow">
+      <div class="step"><span class="n">01</span><b>Terraform</b><span>Module with security group, IAM role for SSM, key pair and instance. Remote state in S3.</span></div>
+      <div class="step"><span class="n">02</span><b>Systems Manager</b><span>The SSM agent connects outbound. No inbound port 22, no bastion.</span></div>
+      <div class="step"><span class="n">03</span><b>Ansible</b><span>SSH inside an SSM session installs Nginx and publishes this page.</span></div>
+      <div class="step"><span class="n">04</span><b>GitHub Actions</b><span>Every push runs <code>terraform fmt</code>, <code>validate</code> and an Ansible syntax check.</span></div>
+    </div>
+
+    <h2>Decisions</h2>
+    <ul>
+      <li><b>No SSH port.</b> Access is through Session Manager, the same pattern I use at work for private databases.</li>
+      <li><b>IMDSv2 required.</b> Blocks the metadata-service credential theft that IMDSv1 allows.</li>
+      <li><b>AMI from an SSM parameter.</b> Always the latest Amazon Linux 2023, no hardcoded IDs per region.</li>
+      <li><b>Default tags.</b> Every resource carries project and owner, so cost is traceable.</li>
+    </ul>
+
+    <h2>What would change in production</h2>
+    <ul>
+      <li>A dedicated VPC with private subnets and VPC endpoints for SSM.</li>
+      <li>An Application Load Balancer with TLS from ACM in front of the instance.</li>
+      <li>An Auto Scaling group instead of a single instance.</li>
+    </ul>
+
+    <div class="links">
+      <a href="https://github.com/frormoser/aws-infra-terraform-ansible">View the code</a>
+      <a class="ghost" href="https://federicorormoser.netlify.app/">Portfolio</a>
+      <a class="ghost" href="https://www.linkedin.com/in/federico-rormoser">LinkedIn</a>
+    </div>
+
+    <footer>Federico Rormoser · DevOps Engineer · AWS Certified Solutions Architect – Associate</footer>
+  </main>
+</body>
+</html>

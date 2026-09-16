@@ -1,242 +1,101 @@
-# **🚀 Scalable AWS Infrastructure with Terraform & Ansible**
+# AWS provisioning lab — Terraform + Ansible over SSM
 
-This project showcases a **real-world DevOps workflow** combining:
+[![CI](https://github.com/frormoser/aws-infra-terraform-ansible/actions/workflows/ci.yml/badge.svg)](https://github.com/frormoser/aws-infra-terraform-ansible/actions/workflows/ci.yml)
 
-- **Terraform** -- Infrastructure as Code (IaC) for provisioning AWS
-  resources
+> **Personal lab.** Built to practice and to document decisions, not to run in
+> production. Scope, trade-offs and what I would change are described below.
 
-- **Ansible** -- Automated configuration management
+Terraform provisions an EC2 web server with **no SSH port open**. Ansible
+configures it through **AWS Systems Manager**, and the security group only
+allows HTTP.
 
-- **AWS EC2 + Nginx** -- Running a custom branded web page
+**Live demo:** https://aws-infra-terraform-ansible.netlify.app — the same page
+Nginx serves on the instance ([`site/index.html`](site/index.html)).
 
-👉 **Visible Result:**  A fully provisioned EC2 instance with Nginx serving a custom branded web page.  
+## Architecture
 
-🌍 **Demo Online:**  
-The original AWS EC2 public IP used in this project (`13.220.108.1`) is no longer active.  
-For demo purposes, the deployed static site has been uploaded to **Netlify** for visualization:  
-🔗 [Live Demo on Netlify](https://aws-infra-terraform-ansible.netlify.app/)  
-
-![Demo](images/demo.png)
-
-## **🔑 Key Outcomes**
-
-- AWS infrastructure provisioned automatically with **Terraform**
-
-- **Configuration automation** with Ansible (Nginx + custom web page)
-
-- Fully reproducible setup with **Git version control** and
-  documentation
-
-- **Screenshots & diagrams** for visual proof of the workflow
-
-
-## **🛠️ Tech Stack**
-
-- **Terraform v1.12.2** -- Infrastructure as Code
-
-- **Ansible v2.16.3** -- Configuration management & automation
-
-- **AWS CLI v2.28.13** -- IAM authentication & resource provisioning
-
-- **Amazon Linux 2023 (EC2 AMI)** -- Server OS
-
-- **Nginx** -- Web server
-
-- **Linux Mint / Ubuntu** -- Local environment
-
-- **Git** -- Version control
-
-
-
-
-## **📂 Repository Structure**
+```mermaid
+flowchart LR
+    dev[Laptop<br/>Terraform · Ansible · AWS CLI]
+    subgraph aws[AWS account · default VPC]
+        sg[Security group<br/>80/tcp in · no 22]
+        ec2[EC2 · Amazon Linux 2023<br/>Nginx · IMDSv2]
+        ssm[Systems Manager]
+        s3[(S3<br/>Terraform state)]
+    end
+    user[Visitor] -->|HTTP| sg --> ec2
+    dev -->|terraform apply| s3
+    dev -->|SSH inside an SSM session| ssm --> ec2
+    ec2 -. outbound SSM agent .-> ssm
 ```
-aws-infra-terraform-ansible/
 
-├─ terraform/
+## Layout
 
-│ └─ main.tf                                   # Terraform config for EC2
-
-├─ ansible/
-
-│ ├─ playbook.yml                              # Ansible playbook (Nginx + custom HTML)
-
-│ └─ inventory.ini                             # Inventory with EC2 public IP
-
-├─ images/ 
-
-│ ├─ architecture.png                          # Architecture diagram
-
-│ ├─ demo.png                                  # Screenshot of deployed page
-
-│ ├─ aws_configure.png                         # AWS CLI configure command  
-│ ├─ aws--version.png                          # AWS CLI version check  
-│ ├─ aws_sts_get-calller-identity.png # Verify identity with STS  
-│ ├─ tf_aws_user.png                           # IAM user for Terraform  
-
-│ ├─ terraform-version.png                     # Terraform version check  
-│ ├─ terraform_apply+public_ip.png             # Terraform apply output with public IP  
-│ ├─ EC2-instance.png                          # AWS EC2 instance screenshot  
-
-│  └─ ansible-run-playbook.png                 # Ansible playbook execution output
-
-└─ README.md
 ```
-## **⚙️ Setup Guide**
-
-### **1️⃣ Install Terraform**
-
-[[Terraform Installation
-Guide]](https://developer.hashicorp.com/terraform/install)
+terraform/
+  versions.tf              Terraform and provider versions, S3 backend
+  main.tf                  Provider with default tags, default VPC lookup, module call
+  variables.tf / outputs.tf
+  backend.hcl.example      Bucket settings for the remote state
+  modules/web_server/      Security group, IAM role for SSM, key pair, instance
+ansible/
+  ansible.cfg              SSH tunnelled through SSM (ProxyCommand)
+  inventory.example.ini    Hosts are instance IDs, not IPs
+  playbook.yml             Installs Nginx and publishes site/index.html
+site/index.html            The page, served by Nginx and by Netlify
+.github/workflows/ci.yml   terraform fmt + validate, Ansible syntax check
 ```
-sudo apt update && sudo apt install terraform
 
-terraform -version
-```
-![Demo](images/terraform-version.png)
+## Decisions
 
-### **2️⃣ AWS CLI & Credentials**
+| Decision | Why |
+|---|---|
+| No inbound port 22 | Administration goes through Session Manager. Nothing to brute-force, no bastion to maintain. |
+| SSH over SSM for Ansible | Ansible keeps its normal SSH transport; SSM only carries it. The instance ID is the host. |
+| IMDSv2 required | Blocks the SSRF-style credential theft that IMDSv1 allows. |
+| AMI from an SSM public parameter | Always the latest Amazon Linux 2023, no hardcoded ID per region. |
+| Remote state in S3 with native locking | Same setup a team would use; `use_lockfile` needs Terraform 1.10+. |
+| `default_tags` on the provider | Every resource carries project and owner, so cost is traceable. |
+| Module for the web server | The root only wires inputs; the module can be reused per environment. |
 
-Install AWS CLI:
+## Run it
 
-[[Installing or updating to the latest version of the AWS
-CLI]](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)
-```
-curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+Prerequisites: Terraform 1.10+, AWS CLI v2 with the
+[Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html),
+Ansible, and an S3 bucket for the state.
 
-unzip awscliv2.zip
+```bash
+# 1. Key pair for Ansible (only the public key goes to AWS)
+ssh-keygen -t ed25519 -f ~/.ssh/aws-infra-lab -N ""
 
-sudo ./aws/install
-
-aws --version
-
-aws sts get-caller-identity
-```
-**Check AWS CLI Version**
-![AWS CLI Version](images/aws--version.png)
-
-**IAM User for Terraform**
-![Terraform AWS User](images/tf_aws_user.png)
-
-**AWS CLI Configure**
-![AWS Configure](images/aws_configure.png)
-
-**Verify Identity with STS**
-![AWS STS Get Caller Identity](images/aws_sts_get-calller-identity.png)
-
-### **3️⃣ Terraform Apply -- Provision EC2**
-
-Terraform configuration (```terraform/main.tf```):
-```
-provider "aws" {
-region = "us-east-1"
-}
-
-resource "aws_instance" "web" {
-ami = "ami-00ca32bbc84273381" # Amazon Linux 2023
-instance_type = "t2.micro"
-
-key_name = "terraform-ansible-key"
-
-tags = {
-Name = "WebServer"
-}
-
-}
-output "public_ip" {
-value = aws_instance.web.public_ip
-}
-```
-Run:
-```
+# 2. Infrastructure
 cd terraform
+cp backend.hcl.example backend.hcl        # set your bucket
+terraform init -backend-config=backend.hcl
+terraform apply -var='allowed_http_cidrs=["<your-ip>/32"]'
 
-terraform init
+# 3. Configuration
+cd ../ansible
+cp inventory.example.ini inventory.ini    # set the instance_id output
+ansible-playbook playbook.yml
 
-terraform apply
+# 4. Shell access without SSH
+aws ssm start-session --target <instance_id>
 ```
-**Terraform Apply - Provision EC2 + Public IP**
-![Terraform Apply Output](images/terraform_apply+public_ip.png)
 
-**Deployed EC2 Instance in AWS Console**
-![AWS EC2 Instance](images/EC2-instance.png)
+Clean up with `terraform destroy`. A `t3.micro` running for a short test costs
+cents; the S3 state bucket is kept.
 
-### **4️⃣ Ansible -- Configure EC2**
-Playbook excerpt (```ansible/playbook.yml```):
-```
-- hosts: all
+## What would change in production
 
-become: yes
+- A dedicated VPC with private subnets and VPC endpoints for SSM, instead of
+  the default VPC and a public IP.
+- An Application Load Balancer with a TLS certificate from ACM.
+- An Auto Scaling group across availability zones instead of one instance.
+- The Ansible step replaced by a baked AMI or by SSM State Manager.
 
-tasks:
+## History
 
-- name: Install Nginx web server
-
-yum:
-
-name: nginx
-
-state: present
-
-- name: Deploy custom index.html page
-
-copy:
-
-content: "{{ index_content }}"
-
-dest: /usr/share/nginx/html/index.html
-tags: deploy
-```
-see full playbook in ansible/playbook.yml
-
-Inventory (```ansible/inventory.ini```):
-```
-[web]
-X.X.X.X ansible_user=ec2-user
-ansible_ssh_private_key_file=~/.ssh/terraform-ansible-key.pem
-```
-Run:
-```
-ansible-playbook -i ansible/inventory.ini ansible/playbook.yml
-```
-**Running Ansible Playbook on EC2**
-![Ansible Run Playbook](images/ansible-run-playbook.png)
-
-### **5️⃣ Verify in Browser**
-
-Open:
-```
-http://<EC2_PUBLIC_IP>
-```
-🔗 [Live Demo on Netlify](https://aws-infra-terraform-ansible.netlify.app/)  
-
-**Nginx Web Server with Custom Page**
-![Demo Web Page](images/demo.png)
-
-## **📈 Future Improvements**
-
-To evolve this project towards a production-grade, enterprise-ready environment, the following enhancements are planned:
-
-- **Dynamic Ansible Inventory** → Automatically generate Ansible inventories from Terraform outputs for fully reproducible deployments.  
-- **Security & Compliance** → Enforce HTTPS with Let's Encrypt, implement least-privilege IAM roles, enable audit logging, and use AWS SSM Parameter Store for secrets management.  
-- **Scalability** → Replace the single EC2 instance with an Auto Scaling Group behind an Elastic Load Balancer (ALB) to handle variable traffic seamlessly.  
-- **High Availability** → Deploy infrastructure across multiple Availability Zones, add health checks, and configure failover strategies for resilience.  
-- **Monitoring & Observability** → Integrate AWS CloudWatch dashboards, Prometheus exporters, and Grafana visualizations to provide actionable insights and proactive alerts.  
-- **CI/CD Automation** → Add a GitHub Actions pipeline to validate Terraform plans, lint Ansible playbooks, and automate infrastructure deployments end-to-end.  
-- **Cost Optimization** → Use spot instances where possible, configure lifecycle policies for S3, and adopt autoscaling strategies to optimize cloud spend.  
-- **Architecture Expansion** → Extend the stack with Amazon RDS (managed database), S3 for static asset storage, and optionally Kubernetes (EKS) for containerized workloads.  
-
-## **📊 Architecture Diagram**
-
-![Architecture Diagram](images/architecture.png)
-
-## **✨ Author**
-
-**👨‍💻 Federico Rormoser -- DevOps Engineer \| Cloud Infrastructure \|
-Automation**
-
-🔗
-[[LinkedIn]](https://www.linkedin.com/in/federico-rormoser/)
-
-💡 DevOps Engineer passionate about cloud infrastructure, automation,
-and delivering reliable, scalable systems.
+The first version (Sept. 2025) used a hardcoded AMI, a public IP and SSH on
+port 22. This version keeps the same goal with the access model I now use at
+work.
