@@ -1,5 +1,5 @@
-# Copy to backend.hcl (git-ignored) and fill in your own bucket.
-# The bucket must exist before `terraform init`, with versioning enabled.
+# Copy to backend.hcl, which Git ignores, and write your bucket. It has to exist
+# before `terraform init`, with versioning enabled.
 bucket       = "my-terraform-state-bucket"
 key          = "aws-infra-terraform-ansible/terraform.tfstate"
 region       = "us-east-1"

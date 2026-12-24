@@ -1,5 +1,5 @@
 terraform {
-  # 1.10+ is required for native state locking in S3 (use_lockfile).
+  # 1.10 is the first version that locks the state in S3 without DynamoDB.
   required_version = ">= 1.10"
 
   required_providers {
@@ -9,9 +9,7 @@ terraform {
     }
   }
 
-  # Remote state in S3 with native locking. The bucket and key are passed at
-  # init time so the same code works for any account:
+  # The bucket is chosen at init, so the same code works in any account:
   #   terraform init -backend-config=backend.hcl
-  # See backend.hcl.example.
   backend "s3" {}
 }

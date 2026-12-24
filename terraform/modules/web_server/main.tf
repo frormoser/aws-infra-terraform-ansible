@@ -1,15 +1,16 @@
-# Latest Amazon Linux 2023, resolved from the public SSM parameter instead of a
-# hardcoded AMI ID that goes stale and differs per region.
+# Latest Amazon Linux 2023, from the parameter that AWS publishes. An image ID
+# written here would go stale and only work in one region.
 data "aws_ssm_parameter" "al2023" {
   name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
 }
 
-# ---------- Network access ----------
-# Only HTTP is open. There is no rule for port 22: administration goes through
-# Systems Manager, which connects outbound from the instance.
+# ---------- Network ----------
+# HTTP is the only way in. There is no rule for port 22, and policies/no_ssh.yaml
+# stops any change that adds one. Systems Manager needs no way in either: the
+# agent on the instance connects out to it.
 resource "aws_security_group" "web" {
   name_prefix = "${var.name}-web-"
-  description = "HTTP in, all out. No SSH."
+  description = "HTTP in, HTTPS out. No SSH."
   vpc_id      = var.vpc_id
 
   lifecycle {
@@ -28,31 +29,31 @@ resource "aws_vpc_security_group_ingress_rule" "http" {
   cidr_ipv4         = each.value
 }
 
-resource "aws_vpc_security_group_egress_rule" "all" {
+resource "aws_vpc_security_group_egress_rule" "https" {
   security_group_id = aws_security_group.web.id
-  description       = "Outbound for package installs and the SSM agent"
-  ip_protocol       = "-1"
+  description       = "Systems Manager agent and package installs"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
   cidr_ipv4         = "0.0.0.0/0"
 }
 
 # ---------- Identity ----------
-# The instance role only carries the AWS-managed policy the SSM agent needs.
-data "aws_iam_policy_document" "assume_ec2" {
-  statement {
-    actions = ["sts:AssumeRole"]
-    principals {
-      type        = "Service"
-      identifiers = ["ec2.amazonaws.com"]
-    }
-  }
-}
-
 resource "aws_iam_role" "instance" {
-  name_prefix        = "${var.name}-ec2-"
-  assume_role_policy = data.aws_iam_policy_document.assume_ec2.json
+  name_prefix = "${var.name}-ec2-"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sts:AssumeRole"
+      Principal = { Service = "ec2.amazonaws.com" }
+    }]
+  })
 }
 
-resource "aws_iam_role_policy_attachment" "ssm_core" {
+# The only permissions of the instance: what the Systems Manager agent needs.
+resource "aws_iam_role_policy_attachment" "ssm" {
   role       = aws_iam_role.instance.name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
@@ -62,7 +63,7 @@ resource "aws_iam_instance_profile" "instance" {
   role        = aws_iam_role.instance.name
 }
 
-# Public key for Ansible. SSH runs inside an SSM session (see ansible/ansible.cfg).
+# Ansible logs in with this key, inside a Systems Manager session.
 resource "aws_key_pair" "ansible" {
   key_name_prefix = "${var.name}-"
   public_key      = var.ssh_public_key
@@ -70,17 +71,23 @@ resource "aws_key_pair" "ansible" {
 
 # ---------- Instance ----------
 resource "aws_instance" "web" {
+  #checkov:skip=CKV_AWS_126:Detailed monitoring is billed, and this instance lives for minutes
+
   ami                    = data.aws_ssm_parameter.al2023.value
   instance_type          = var.instance_type
+  ebs_optimized          = true
   subnet_id              = var.subnet_id
   vpc_security_group_ids = [aws_security_group.web.id]
   iam_instance_profile   = aws_iam_instance_profile.instance.name
   key_name               = aws_key_pair.ansible.key_name
 
-  # IMDSv2 only: blocks the SSRF-style credential theft IMDSv1 allows.
+  # The metadata service hands out the credentials of the role. Asking for a
+  # token, and not letting it travel past the instance, keeps a bug in the web
+  # server from leaking them.
   metadata_options {
-    http_tokens   = "required"
-    http_endpoint = "enabled"
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
   }
 
   root_block_device {

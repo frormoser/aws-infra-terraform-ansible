@@ -1,0 +1,24 @@
+# Checkov's own rule only rejects port 22 when it is open to the whole internet.
+# This one rejects it for any network.
+metadata:
+  id: CKV2_LAB_1
+  name: Ensure no rule lets anyone reach port 22
+  category: NETWORKING
+definition:
+  and:
+    - cond_type: attribute
+      resource_types: [aws_vpc_security_group_ingress_rule]
+      attribute: ip_protocol
+      operator: not_equals
+      value: "-1"
+    - or:
+        - cond_type: attribute
+          resource_types: [aws_vpc_security_group_ingress_rule]
+          attribute: from_port
+          operator: greater_than
+          value: 22
+        - cond_type: attribute
+          resource_types: [aws_vpc_security_group_ingress_rule]
+          attribute: to_port
+          operator: less_than
+          value: 22
