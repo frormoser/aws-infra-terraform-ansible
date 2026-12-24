@@ -1,11 +1,11 @@
 variable "region" {
-  description = "AWS region to deploy into."
+  description = "AWS region."
   type        = string
   default     = "us-east-1"
 }
 
 variable "project" {
-  description = "Name used for resources and tags."
+  description = "Name for resources and tags."
   type        = string
   default     = "aws-infra-lab"
 }
@@ -16,14 +16,14 @@ variable "instance_type" {
   default     = "t3.micro"
 }
 
+# No default: opening the page to everyone has to be a decision.
 variable "allowed_http_cidrs" {
-  description = "CIDR blocks allowed to reach the web server on port 80. Restrict it to your own IP when possible."
+  description = "IPv4 networks that can see the page, such as [\"203.0.113.10/32\"]."
   type        = list(string)
-  default     = ["0.0.0.0/0"]
 }
 
 variable "ssh_public_key_path" {
-  description = "Public key Ansible uses to log in. SSH travels inside an SSM session, so port 22 is never opened."
+  description = "Public key that Ansible logs in with."
   type        = string
   default     = "~/.ssh/aws-infra-lab.pub"
 }

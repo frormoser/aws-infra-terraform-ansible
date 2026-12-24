@@ -1,7 +1,9 @@
 output "instance_id" {
-  value = aws_instance.web.id
+  description = "ID of the instance."
+  value       = aws_instance.web.id
 }
 
 output "public_dns" {
-  value = aws_instance.web.public_dns
+  description = "Public name of the instance."
+  value       = aws_instance.web.public_dns
 }

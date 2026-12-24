@@ -1,0 +1,18 @@
+# There are two older ways to write an ingress rule. Both are rejected, so
+# no_ssh.yaml only has one kind to look at.
+metadata:
+  id: CKV2_LAB_2
+  name: Ensure ingress rules use aws_vpc_security_group_ingress_rule
+  category: NETWORKING
+definition:
+  not:
+    or:
+      - cond_type: attribute
+        resource_types: [aws_security_group]
+        attribute: ingress
+        operator: exists
+      - cond_type: attribute
+        resource_types: [aws_security_group_rule]
+        attribute: type
+        operator: equals
+        value: ingress

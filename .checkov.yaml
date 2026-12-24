@@ -1,0 +1,6 @@
+directory: [terraform]
+framework: [terraform]
+external-checks-dir: [policies]
+compact: true
+quiet: true
+skip-download: true

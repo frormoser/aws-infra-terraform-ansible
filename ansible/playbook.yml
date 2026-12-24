@@ -1,9 +1,12 @@
 ---
-# Configures the lab instance: Nginx serving the page in ../site/index.html.
-# The same file is published on Netlify as the live demo, so both stay in sync.
+# Turns a new instance into the web server of the lab. The page is the same one
+# that Netlify publishes as the demo.
+#
+# Hosts are instance IDs, not addresses: ansible.cfg connects through Systems
+# Manager.
 
-- name: Configure web server
-  hosts: web
+- name: Configure the web server
+  hosts: all
   become: true
 
   tasks:
@@ -12,23 +15,21 @@
         name: nginx
         state: present
 
-    - name: Publish the site
+    - name: Publish the page
       ansible.builtin.copy:
-        src: ../site/index.html
-        dest: /usr/share/nginx/html/index.html
+        src: ../site/
+        dest: /usr/share/nginx/html/
         owner: root
         group: root
         mode: "0644"
-      notify: Reload nginx
+        directory_mode: "0755"
 
-    - name: Start and enable Nginx
+    - name: Start Nginx, now and after every reboot
       ansible.builtin.service:
         name: nginx
         state: started
         enabled: true
 
-  handlers:
-    - name: Reload nginx
-      ansible.builtin.service:
-        name: nginx
-        state: reloaded
+    - name: Check that the page answers
+      ansible.builtin.uri:
+        url: http://localhost/

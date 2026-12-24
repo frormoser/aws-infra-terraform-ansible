@@ -1,128 +1,215 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AWS provisioning lab — Terraform + Ansible over SSM</title>
-  <meta name="description" content="Personal lab by Federico Rormoser: Terraform provisions an EC2 instance with no SSH port open, and Ansible configures it through AWS Systems Manager." />
-  <style>
-    :root {
-      --bg: #07111f;
-      --panel: #0d1b2e;
-      --line: #1f3350;
-      --text: #e2e8f0;
-      --muted: #94a3b8;
-      --accent: #22d3ee;
-      --warm: #fb923c;
-    }
-    * { box-sizing: border-box; }
-    html { background: var(--bg); }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      background:
-        radial-gradient(ellipse at 10% 0%, rgba(34, 211, 238, 0.16), transparent 45%),
-        radial-gradient(ellipse at 90% 10%, rgba(251, 146, 60, 0.12), transparent 40%),
-        var(--bg);
-      background-attachment: fixed;
-      color: var(--text);
-      line-height: 1.6;
-      padding-inline: 20px;
-    }
-    main { max-width: 820px; margin: 0 auto; padding-block: 64px 48px; }
-    .tag {
-      display: inline-block;
-      font-size: 12px;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      color: var(--accent);
-      border: 1px solid rgba(34, 211, 238, 0.4);
-      border-radius: 999px;
-      padding: 4px 12px;
-    }
-    h1 { font-size: clamp(28px, 5vw, 42px); line-height: 1.15; margin: 18px 0 12px; }
-    h2 { font-size: 20px; margin: 40px 0 12px; }
-    p { color: var(--muted); margin: 0 0 12px; }
-    .flow {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-      gap: 12px;
-      margin-top: 20px;
-    }
-    .step {
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 16px;
-      padding: 16px;
-    }
-    .step b { display: block; color: var(--text); margin-bottom: 4px; }
-    .step span { color: var(--muted); font-size: 14px; }
-    .step .n { color: var(--warm); font-weight: 700; font-size: 13px; }
-    ul { color: var(--muted); padding-left: 20px; }
-    li { margin-bottom: 6px; }
-    li b { color: var(--text); }
-    code {
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 6px;
-      padding: 1px 6px;
-      font-size: 0.9em;
-      color: var(--accent);
-    }
-    .links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
-    .links a {
-      color: var(--bg);
-      background: var(--accent);
-      text-decoration: none;
-      font-weight: 600;
-      padding: 10px 18px;
-      border-radius: 999px;
-    }
-    .links a.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
-    footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
-  </style>
-</head>
-<body>
-  <main>
-    <span class="tag">Personal lab</span>
-    <h1>An EC2 web server with no SSH port open</h1>
-    <p>
-      Terraform provisions the instance and Ansible configures it. Administration
-      goes through AWS Systems Manager, so the security group only allows HTTP.
-      This page is what Nginx serves on the instance; it is also published here
-      as the demo.
-    </p>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AWS EC2 without public SSH</title>
+    <meta name="description" content="Terraform creates a server on AWS and Ansible configures it through Systems Manager, with port 22 closed. A personal lab by Federico Joel Rormoser." />
+    <meta name="theme-color" content="#0c2f39" />
+    <meta property="og:title" content="AWS EC2 without public SSH" />
+    <meta property="og:description" content="Terraform creates the server and Ansible configures it through Systems Manager, with port 22 closed. A personal lab." />
+    <meta property="og:image" content="https://aws-infra-terraform-ansible.netlify.app/share.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="fonts/rail-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap bar">
+        <a class="name" href="./">
+          <img src="favicon.svg" width="26" height="26" alt="" />
+          EC2 without SSH
+        </a>
+        <nav aria-label="Project">
+          <a href="https://github.com/frormoser/aws-infra-terraform-ansible">Code</a>
+          <a href="https://github.com/frormoser/aws-infra-terraform-ansible/actions">Checks</a>
+          <a href="https://federicorormoser.netlify.app/">Portfolio</a>
+        </nav>
+      </div>
+    </header>
 
-    <div class="flow">
-      <div class="step"><span class="n">01</span><b>Terraform</b><span>Module with security group, IAM role for SSM, key pair and instance. Remote state in S3.</span></div>
-      <div class="step"><span class="n">02</span><b>Systems Manager</b><span>The SSM agent connects outbound. No inbound port 22, no bastion.</span></div>
-      <div class="step"><span class="n">03</span><b>Ansible</b><span>SSH inside an SSM session installs Nginx and publishes this page.</span></div>
-      <div class="step"><span class="n">04</span><b>GitHub Actions</b><span>Every push runs <code>terraform fmt</code>, <code>validate</code> and an Ansible syntax check.</span></div>
-    </div>
+    <main class="wrap">
+      <!-- No JavaScript: the checked option moves the drawing and picks the answer, in styles.css -->
+      <section class="try">
+        <div class="intro">
+          <h1>No SSH port</h1>
+          <p>Terraform creates a server on AWS and Ansible configures it through Systems Manager. HTTP is all the internet can reach.</p>
+        </div>
 
-    <h2>Decisions</h2>
-    <ul>
-      <li><b>No SSH port.</b> Access is through Session Manager, the same pattern I use at work for private databases.</li>
-      <li><b>IMDSv2 required.</b> Blocks the metadata-service credential theft that IMDSv1 allows.</li>
-      <li><b>AMI from an SSM parameter.</b> Always the latest Amazon Linux 2023, no hardcoded IDs per region.</li>
-      <li><b>Default tags.</b> Every resource carries project and owner, so cost is traceable.</li>
-    </ul>
+        <figure>
+          <svg viewBox="-74 -70 472 238" role="img" aria-label="A laptop reaches the server through Systems Manager. The internet reaches it over HTTP, and a wall stops SSH.">
+            <linearGradient id="shade" x2="0" y2="1"><stop stop-color="#04191f" stop-opacity="0" /><stop offset="1" stop-color="#04191f" stop-opacity=".3" /></linearGradient>
+            <polygon class="belt ssm" points="31.2,12 145.5,78 135.1,84 20.8,18"/>
+            <polygon class="belt http" points="285.8,13 296.2,19 194,78 183.6,72"/>
+            <line class="dash" x1="311.8" y1="28" x2="240.8" y2="69"/>
+            <g class="internet">
+              <g class="plate">
+                <polygon class="s" points="272.8,7.5 326.5,-23.5 337.9,-26.7 391.6,4.3 337.9,35.3 326.5,38.5"/>
+                <polygon class="l" points="272.8,7.5 326.5,38.5 326.5,32.5 272.8,1.5"/><polygon class="r" points="380.2,7.5 326.5,38.5 326.5,32.5 380.2,1.5"/>
+                <polygon class="t" points="326.5,-29.5 380.2,1.5 326.5,32.5 272.8,1.5"/>
+              </g>
+              <g class="teal">
+                <polygon class="s" points="311.8,-12.5 326.5,-21 339.6,-24.6 354.3,-16.1 339.6,-7.6 326.5,-4"/>
+                <polygon class="l" points="311.8,-12.5 326.5,-4 326.5,-20 311.8,-28.5"/><polygon class="r" points="341.2,-12.5 326.5,-4 326.5,-20 341.2,-28.5"/><polygon class="d" points="311.8,-12.5 326.5,-4 326.5,-20 311.8,-28.5"/><polygon class="d" points="341.2,-12.5 326.5,-4 326.5,-20 341.2,-28.5"/>
+                <polygon class="t" points="326.5,-37 341.2,-28.5 326.5,-20 311.8,-28.5"/>
+              </g>
+              <g class="teal">
+                <polygon class="s" points="329.1,5.5 343.8,-3 366.7,-9.4 381.4,-0.9 366.7,7.6 343.8,14"/>
+                <polygon class="l" points="329.1,5.5 343.8,14 343.8,-14 329.1,-22.5"/><polygon class="r" points="358.5,5.5 343.8,14 343.8,-14 358.5,-22.5"/><polygon class="d" points="329.1,5.5 343.8,14 343.8,-14 329.1,-22.5"/><polygon class="d" points="358.5,5.5 343.8,14 343.8,-14 358.5,-22.5"/>
+                <polygon class="t" points="343.8,-31 358.5,-22.5 343.8,-14 329.1,-22.5"/>
+              </g>
+              <g class="teal">
+                <polygon class="s" points="291.9,4 306.6,-4.5 315.6,-7 330.3,1.5 315.6,10 306.6,12.5"/>
+                <polygon class="l" points="291.9,4 306.6,12.5 306.6,1.5 291.9,-7"/><polygon class="r" points="321.3,4 306.6,12.5 306.6,1.5 321.3,-7"/>
+                <polygon class="t" points="306.6,-15.5 321.3,-7 306.6,1.5 291.9,-7"/>
+              </g>
+            </g>
+            <g class="laptop">
+              <g class="plate">
+                <polygon class="s" points="-52,0 0,-30 11.5,-33.2 63.4,-3.2 11.5,26.8 0,30"/>
+                <polygon class="l" points="-52,0 0,30 0,24 -52,-6"/><polygon class="r" points="52,0 0,30 0,24 52,-6"/>
+                <polygon class="t" points="0,-36 52,-6 0,24 -52,-6"/>
+              </g>
+              <g class="dark">
+                <polygon class="l" points="-10,-26.2 29.9,-3.2 29.9,-35.2 -10,-58.2"/><polygon class="r" points="32.5,-4.8 29.9,-3.2 29.9,-35.2 32.5,-36.8"/><polygon class="d" points="-10,-26.2 29.9,-3.2 29.9,-35.2 -10,-58.2"/><polygon class="d" points="32.5,-4.8 29.9,-3.2 29.9,-35.2 32.5,-36.8"/>
+                <line x1="-3.6" y1="-33.8" x2="23.5" y2="-18.1"/><line x1="-3.6" y1="-41.8" x2="23.5" y2="-26.1"/><line x1="-3.6" y1="-49.8" x2="23.5" y2="-34.1"/>
+                <polygon class="t" points="-7.4,-59.8 32.5,-36.8 29.9,-35.2 -10,-58.2"/>
+              </g>
+              <g class="bone">
+                <polygon class="s" points="-38.1,-7 -10.4,-23 -7.9,-23.7 31.9,-0.7 4.2,15.3 1.7,16"/>
+                <polygon class="l" points="-38.1,-7 1.7,16 1.7,13 -38.1,-10"/><polygon class="r" points="29.4,0 1.7,16 1.7,13 29.4,-3"/>
+                <polygon class="t" points="-10.4,-26 29.4,-3 1.7,13 -38.1,-10"/>
+              </g>
+            </g>
+            <g class="gate">
+              <g class="teal">
+                <polygon class="l" points="91.8,39 98.7,43 98.7,5 91.8,1"/><polygon class="r" points="105.7,39 98.7,43 98.7,5 105.7,1"/><polygon class="d" points="91.8,39 98.7,43 98.7,5 91.8,1"/><polygon class="d" points="105.7,39 98.7,43 98.7,5 105.7,1"/>
+                <polygon class="t" points="98.7,-3 105.7,1 98.7,5 91.8,1"/>
+              </g>
+            </g>
+            <g class="cube ssm"><polygon class="l" points="-11.3,0 0,6.5 0,-6.5 -11.3,-13"/><polygon class="r" points="11.3,0 0,6.5 0,-6.5 11.3,-13"/><polygon class="t" points="0,-19.5 11.3,-13 0,-6.5 -11.3,-13"/></g>
+            <g class="gate">
+              <g class="teal">
+                <polygon class="l" points="60.6,19 67.5,23 67.5,15 60.6,11"/><polygon class="r" points="105.7,1 67.5,23 67.5,15 105.7,-7"/>
+                <polygon class="t" points="98.7,-11 105.7,-7 67.5,15 60.6,11"/>
+              </g>
+              <g class="teal">
+                <polygon class="l" points="60.6,57 67.5,61 67.5,23 60.6,19"/><polygon class="r" points="74.5,57 67.5,61 67.5,23 74.5,19"/><polygon class="d" points="60.6,57 67.5,61 67.5,23 60.6,19"/><polygon class="d" points="74.5,57 67.5,61 67.5,23 74.5,19"/>
+                <polygon class="t" points="67.5,15 74.5,19 67.5,23 60.6,19"/>
+              </g>
+            </g>
+            <g class="cube http"><polygon class="l" points="-11.3,0 0,6.5 0,-6.5 -11.3,-13"/><polygon class="r" points="11.3,0 0,6.5 0,-6.5 11.3,-13"/><polygon class="t" points="0,-19.5 11.3,-13 0,-6.5 -11.3,-13"/></g>
+            <g class="cube ssh"><polygon class="l" points="-11.3,0 0,6.5 0,-6.5 -11.3,-13"/><polygon class="r" points="11.3,0 0,6.5 0,-6.5 11.3,-13"/><polygon class="t" points="0,-19.5 11.3,-13 0,-6.5 -11.3,-13"/></g>
+            <g class="wall">
+              <g class="red">
+                <polygon class="l" points="220.4,68.2 242.1,80.8 242.1,56.8 220.4,44.2"/><polygon class="r" points="247.3,77.8 242.1,80.8 242.1,56.8 247.3,53.8"/><polygon class="d" points="220.4,68.2 242.1,80.8 242.1,56.8 220.4,44.2"/><polygon class="d" points="247.3,77.8 242.1,80.8 242.1,56.8 247.3,53.8"/>
+                <polygon class="t" points="225.6,41.2 247.3,53.8 242.1,56.8 220.4,44.2"/>
+              </g>
+            </g>
+            <g class="server">
+              <g class="plate">
+                <polygon class="s" points="111.7,97.5 168.9,64.5 180.3,61.3 237.5,94.3 180.3,127.3 168.9,130.5"/>
+                <polygon class="l" points="111.7,97.5 168.9,130.5 168.9,124.5 111.7,91.5"/><polygon class="r" points="226,97.5 168.9,130.5 168.9,124.5 226,91.5"/>
+                <polygon class="t" points="168.9,58.5 226,91.5 168.9,124.5 111.7,91.5"/>
+              </g>
+              <g class="bone">
+                <polygon class="s" points="129,91.5 168.9,68.5 179.5,65.5 219.4,88.5 179.5,111.5 168.9,114.5"/>
+                <polygon class="l" points="129,91.5 168.9,114.5 168.9,101.5 129,78.5"/><polygon class="r" points="208.7,91.5 168.9,114.5 168.9,101.5 208.7,78.5"/><polygon class="d" points="129,91.5 168.9,114.5 168.9,101.5 129,78.5"/><polygon class="d" points="208.7,91.5 168.9,114.5 168.9,101.5 208.7,78.5"/>
+                <line class="slot" x1="135.4" y1="88.7" x2="162.5" y2="104.3"/>
+                <polygon class="t" points="168.9,55.5 208.7,78.5 168.9,101.5 129,78.5"/>
+              </g>
+              <g class="bone">
+                <polygon class="l" points="129,76.5 168.9,99.5 168.9,86.5 129,63.5"/><polygon class="r" points="208.7,76.5 168.9,99.5 168.9,86.5 208.7,63.5"/><polygon class="d" points="129,76.5 168.9,99.5 168.9,86.5 129,63.5"/><polygon class="d" points="208.7,76.5 168.9,99.5 168.9,86.5 208.7,63.5"/>
+                <line class="slot" x1="135.4" y1="73.7" x2="162.5" y2="89.3"/>
+                <polygon class="t" points="168.9,40.5 208.7,63.5 168.9,86.5 129,63.5"/>
+              </g>
+              <g class="bone">
+                <polygon class="l" points="129,61.5 168.9,84.5 168.9,71.5 129,48.5"/><polygon class="r" points="208.7,61.5 168.9,84.5 168.9,71.5 208.7,48.5"/><polygon class="d" points="129,61.5 168.9,84.5 168.9,71.5 129,48.5"/><polygon class="d" points="208.7,61.5 168.9,84.5 168.9,71.5 208.7,48.5"/>
+                <line class="slot" x1="135.4" y1="58.7" x2="162.5" y2="74.3"/>
+                <polygon class="t" points="168.9,25.5 208.7,48.5 168.9,71.5 129,48.5"/>
+              </g>
+            </g>
+            <text class="laptop" x="0" y="58" text-anchor="middle">Laptop<tspan x="0" dy="1.25em">Terraform, Ansible</tspan></text>
+            <text class="gate" x="114" y="-24" text-anchor="middle">Systems Manager</text>
+            <text class="server" x="169" y="158" text-anchor="middle">EC2 with Nginx</text>
+            <text class="internet" x="326" y="-50" text-anchor="middle">Internet</text>
+            <text class="http" x="246" y="18" text-anchor="end">HTTP 80</text>
+            <text class="wall" x="296" y="84" text-anchor="start">SSH 22<tspan x="296" dy="1.25em">closed</tspan></text>
+          </svg>
+        </figure>
 
-    <h2>What would change in production</h2>
-    <ul>
-      <li>A dedicated VPC with private subnets and VPC endpoints for SSM.</li>
-      <li>An Application Load Balancer with TLS from ACM in front of the instance.</li>
-      <li>An Auto Scaling group instead of a single instance.</li>
-    </ul>
+        <fieldset>
+          <legend>Try the three ways in</legend>
+          <label><input type="radio" name="way" value="http" checked /> HTTP, port 80 <small>a visitor</small></label>
+          <label><input type="radio" name="way" value="ssh" /> SSH, port 22 <small>anyone</small></label>
+          <label><input type="radio" name="way" value="ssm" /> Systems Manager <small>the administrator</small></label>
+        </fieldset>
 
-    <div class="links">
-      <a href="https://github.com/frormoser/aws-infra-terraform-ansible">View the code</a>
-      <a class="ghost" href="https://federicorormoser.netlify.app/">Portfolio</a>
-      <a class="ghost" href="https://www.linkedin.com/in/federico-rormoser">LinkedIn</a>
-    </div>
+        <div class="answers" aria-live="polite">
+          <article class="http">
+            <h2>The page loads</h2>
+            <p>This is the only rule that lets traffic in, and whoever deploys has to say for which networks.</p>
+            <pre tabindex="0"><code># terraform/modules/web_server/main.tf, shortened
+resource "aws_vpc_security_group_ingress_rule" "http" {
+  for_each  = toset(var.allowed_http_cidrs)
+  from_port = 80
+  to_port   = 80
+  cidr_ipv4 = each.value
+}</code></pre>
+          </article>
+          <article class="ssh">
+            <h2>Nobody answers</h2>
+            <p>No rule mentions port 22, so the connection waits until it gives up. If a change adds one, the checks stop it:</p>
+            <pre tabindex="0"><code>$ checkov
+Check: CKV2_LAB_1: "Ensure no rule lets anyone reach port 22"
+  FAILED for resource: aws_vpc_security_group_ingress_rule.ssh</code></pre>
+          </article>
+          <article class="ssm">
+            <h2>A session opens, and no port does</h2>
+            <p>The server connects out to Systems Manager, and IAM decides who can use that connection. Ansible travels inside it.</p>
+            <pre tabindex="0"><code># ansible/ansible.cfg
+ssh_args = -o ProxyCommand="aws ssm start-session
+  --target %h --document-name AWS-StartSSHSession
+  --parameters portNumber=%p"</code></pre>
+          </article>
+        </div>
+      </section>
 
-    <footer>Federico Rormoser · DevOps Engineer · AWS Certified Solutions Architect – Associate</footer>
-  </main>
-</body>
+      <section>
+        <h2>What every push proves</h2>
+        <ul class="three">
+          <li>
+            <h3>The plan is safe</h3>
+            <p>Terraform tests read it against a mocked AWS: port 80 opens only to the chosen networks, the disk is encrypted and the server's credentials are protected.</p>
+            <a href="https://github.com/frormoser/aws-infra-terraform-ansible/blob/main/terraform/tests/web_server.tftest.hcl">Read the tests</a>
+          </li>
+          <li>
+            <h3>Port 22 stays closed</h3>
+            <p>Checkov looks for known mistakes and applies two policies of this lab. An SSH rule fails even if it is for one address.</p>
+            <a href="https://github.com/frormoser/aws-infra-terraform-ansible/tree/main/policies">Read the policies</a>
+          </li>
+          <li>
+            <h3>The playbook holds up</h3>
+            <p>ansible-lint reviews the steps that install Nginx, publish this page and check that it answers.</p>
+            <a href="https://github.com/frormoser/aws-infra-terraform-ansible/blob/main/ansible/playbook.yml">Read the playbook</a>
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>What I would change for production</h2>
+        <ul class="two">
+          <li>Its own VPC, with private subnets and endpoints for Systems Manager.</li>
+          <li>A load balancer with a TLS certificate in front of the server.</li>
+          <li>An Auto Scaling group across zones instead of one server.</li>
+          <li>Nginx built into the image, instead of configuring a running server.</li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <p>Personal lab by <a href="https://federicorormoser.netlify.app/">Federico Joel Rormoser</a>. Netlify publishes this page: there is no AWS server running behind it.</p>
+    </footer>
+  </body>
 </html>

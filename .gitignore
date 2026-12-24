@@ -1,4 +1,4 @@
-# SSH keys
+# Keys
 *.pem
 *.key
 
@@ -7,13 +7,12 @@
 *.tfstate
 *.tfstate.*
 *.tfvars
+*.tfplan
 crash.log
 backend.hcl
 
-# Local inventory with real instance IDs
-ansible/inventory.ini
-
-# Python / Ansible caches
-*.pyc
+# Python and Ansible
+.venv/
 __pycache__/
+.ansible/
 *.retry
